@@ -11,5 +11,5 @@ locales:
         name: Lobe聊天
 min_os_version: 1.5.0
 name: Lobe聊天
-package: cloud.lazycat.app.lobechat
+package: peter.lazycat.app.lobechat
 version: 2.3.11
