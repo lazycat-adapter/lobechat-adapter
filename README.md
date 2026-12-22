@@ -1,0 +1,2 @@
+# lobechat-adapter
+LazyCat adapter for lobehub/lobehub (Cloner df2e24ee7d72502993e7db1cb114fa9de6e46d0a92fc7776365e2bae710de23d)
