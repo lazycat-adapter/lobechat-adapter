@@ -1,0 +1,78 @@
+build:
+    prepare:
+        mode: images
+    run_buildscript: false
+changelog:
+    git_url: https://github.com/lobehub/lobehub
+    mode: github-release
+images:
+    - delivery:
+        mode: lazycat
+      id: web
+      service: web
+      source: lobehub/lobehub:{source_version}
+      target: service
+    - delivery:
+        mode: lazycat
+      id: postgresql
+      service: postgresql
+      source: paradedb/paradedb@sha256:a3f9439c429067e77321fd6c541b8a024763389ce5677ee5c4c26a98d1bd7159
+      target: service
+    - delivery:
+        mode: lazycat
+      id: redis
+      service: redis
+      source: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+      target: service
+    - delivery:
+        mode: lazycat
+      id: s3
+      service: s3
+      source: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+      target: service
+project:
+    build_config: lzc-build.yml
+    output: dist/application.lpk
+    package_file: package.yml
+    root: .
+    target_arch: amd64
+source:
+    kind: git
+    select:
+        channel: stable
+        exclude_regex: (?i)(alpha|beta|rc|dev|preview|canary|nightly)
+        strategy: semver-tag
+        tag_regex: ^v?[0-9]+[.][0-9]+[.][0-9]+$
+    url: https://github.com/lobehub/lobehub
+state:
+    file: .lazycat-action.lock.yml
+stores:
+    official:
+        application:
+            brief: AI 对话与多智能体工作台，支持 BYOK 与本地 S3 存储
+            description: 基于 LobeHub 官方未修改镜像部署的私有化 AI 对话与多智能体工作台，支持 OpenAI/DeepSeek/Claude/Gemini/Ollama 等 BYOK 模型，内置 ParadeDB 混合检索、Redis 与同源 RustFS 对象存储，数据全存本地。首次使用请在设置填写大模型 API Key，建议预留 2GB 以上内存。
+            keywords: AI聊天,大模型,智能体,LobeChat,LobeHub,BYOK
+            language: zh
+            name: Lobe聊天
+            screenshot_pc_files:
+                - screenshots/pc-1.png
+                - screenshots/pc-2.png
+            source: https://github.com/lobehub/lobehub
+            source_author: lobehub
+            support_mobile: false
+            support_pc: true
+        changelog_locales:
+            - en
+        continue_if_newer_version: true
+        create_if_missing: true
+        enabled: true
+        retry:
+            enabled: true
+            initial_delay: 2s
+            max_attempts: 5
+            max_delay: 30s
+        skip_if_version_exists: true
+update:
+    allow_downgrade: false
+    strategy: publish
+version: 2
