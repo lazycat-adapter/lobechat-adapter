@@ -6,7 +6,7 @@ source:
     revision: 68e251a273367b66c8de6479949b3c544a7a7c5e
     tag: v2.3.11
 fingerprint: sha256:b512a02a40ab54678216eaf6b6b315ada4398a2fc3b77437d10965063a642b3e
-status: packaged
+status: submitted
 images:
     - id: web
       source_ref: lobehub/lobehub:2.3.11@sha256:e0c95f5b5378f5f0a3b8a7e5c1204b2bacadac4a571a8e49a86dd59155dd38a2
@@ -30,3 +30,18 @@ application:
     lpk_sha256: cb5de3fcb97fa8831ac6a5788d44354c023223e296abcff28034ef34c9e17b34
     changelog: "Upstream 2.3.12\n## Release v2.3.11\n\nFrom PR #25401: https://github.com/lobehub/lobehub/pull/25401\n\n# \U0001F680 LobeHub Release (20261219)\n\n**Hotfix Scope:** Desktop installers for the undelivered v2.3.10\n\n> v2.3.10 shipped web and Docker, but Release Desktop Stable failed on all four platforms, so no desktop installers, S3 or Sparkle updates went out. This hotfix rebuilds the same product sources with a corrected Cloud pin.\n\n## \U0001F41B What's Fixed\n\n- **Desktop Stable build** — The Cloud commit v2.3.10 paired with (`ee88b002`) required every Sentry renderer entry in every renderer build pass. v2.3.10 builds the stream viewer in its own pass, so that pass failed with `Sentry entry injection missed`. The recovery pins Cloud `725347a8`: `ee88b002` plus only the cherry-picked fix that checks Sentry entries per build pass.\n\n## ⚙️ Upgrade\n\n- Desktop: Stable users receive the update through the normal updater once this release publishes.\n- Self-hosted: no schema or env changes. This commit is empty; the product sources match v2.3.10.\n\n## \U0001F465 Owner\n\n@Innei\n\n### Summary\n\nContribution source: AI-assisted\n\nRecovery path from `.agents/skills/version-release/references/desktop-stable-sources.md` (\"Recover an undelivered version as a new hotfix\"). The v2.3.10 source record is immutable and locked to `ee88b002`, so a rebuild of v2.3.10 can't take a new Cloud pin. The empty commit carries the recovery intent below (base = current main `a138de54`).\n\nHeads-up: merge with **Merge or Squash**, not rebase, so the merge's first parent stays `a138de54`. If main moves before merge, the recovery intent has to be regenerated.\n\n#### Test\n\n- [x] Tested locally\n- [ ] Added/updated tests\n- [ ] No tests needed\n\n- Reproduced the failure by driving the Cloud desktop Vite extension with the v2.3.10 stream-pass config (`input: { stream }`, `command: build`): at `ee88b002`, `buildEnd` throws `Sentry entry injection missed` for the desktop/popup/overlay entries, the same error as the failed run. At `725347a8`, the stream entry is injected and `buildEnd` passes; the main renderer pass (main/overlay/popup) passes on both.\n- The cherry-pick applies cleanly and touches only `scripts/cloud-desktop/vite.config.mts` and its test.\n- Not run locally: the full packaged desktop build. The Desktop Release Sources check and Stable's overlay type check run on this PR and the release.\n- Acceptance: Not needed: release-pipeline recovery with no product source change (empty commit; product sources are identical to v2.3.10).\n\n#### \U0001F517 Related Issue\n\nRelease Desktop Stable run 50318622994 (v2.3.10).\n\n<!-- desktop-release-request {\"schemaVersion\":1,\"mode\":\"recovery\",\"cloudSha\":\"725347a8505f7b2366c83f0ec071b1446d19f25c\",\"recoveryBaseSha\":\"a138de54ee02860407a2219f0b4907f78970c4db\",\"overrideReason\":\"v2.3.10 paired Cloud ee88b002, which predates the Cloud fix that requires Sentry entries per renderer build, so the standalone stream renderer build fails. Cloud is ee88b002 plus that one cherry-picked commit.\",\"mergeSha\":\"68e251a273367b66c8de6479949b3c544a7a7c5e\",\"prNumber\":25401,\"prBaseSha\":\"a138de54ee02860407a2219f0b4907f78970c4db\"} -->"
 packaged_at: 2026-12-22T09:43:26.291465936Z
+reviews:
+    - id: 25932
+      source:
+        kind: git
+        version: 2.3.11
+        ref: refs/tags/v2.3.11
+        revision: 68e251a273367b66c8de6479949b3c544a7a7c5e
+        tag: v2.3.11
+      fingerprint: sha256:b512a02a40ab54678216eaf6b6b315ada4398a2fc3b77437d10965063a642b3e
+      application_version: 2.3.12
+      lpk_sha256: cb5de3fcb97fa8831ac6a5788d44354c023223e296abcff28034ef34c9e17b34
+      status: waiting
+      created_at: 2026-12-22T09:43:51.083Z
+      submitted_at: 2026-12-22T09:43:51.260529164Z
+      checked_at: 2026-12-22T09:43:51.260529846Z
