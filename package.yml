@@ -3,13 +3,13 @@ description: AI 对话与多智能体工作台，支持 BYOK 与本地 S3 存储
 homepage: https://github.com/lobehub/lobehub
 license: LobeHub-Community-License
 locales:
-    en-US:
-        description: Self-hosted AI chat and agent workspace with BYOK and local S3
-        name: Lobe Chat
-    zh-CN:
-        description: AI 对话与多智能体工作台，支持 BYOK 与本地 S3 存储
-        name: Lobe聊天
+  en-US:
+    description: Self-hosted AI chat and agent workspace with BYOK and local S3
+    name: Lobe Chat
+  zh-CN:
+    description: AI 对话与多智能体工作台，支持 BYOK 与本地 S3 存储
+    name: Lobe聊天
 min_os_version: 1.5.0
 name: Lobe聊天
 package: peter.lazycat.app.lobechat
-version: 2.3.11
+version: 2.3.12

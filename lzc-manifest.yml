@@ -1,314 +1,318 @@
 application:
-    background_task: false
-    health_check:
-        start_period: 600s
-        test_url: http://web:3210/
-    injects:
-        - auth_required: true
-          do:
-            - src: |
-                const bridgePrefix = "/__lazycat_file_bridge";
-                const requestHost = String(ctx.request.host || "")
-                  .split(":")[0]
-                  .toLowerCase();
-                const firstDot = requestHost.indexOf(".");
-                const method = String(ctx.request.method || "").toUpperCase();
+  background_task: false
+  health_check:
+    start_period: 600s
+    test_url: http://web:3210/
+  injects:
+    - auth_required: true
+      do:
+        - src: |
+            const bridgePrefix = "/__lazycat_file_bridge";
+            const requestHost = String(ctx.request.host || "")
+              .split(":")[0]
+              .toLowerCase();
+            const firstDot = requestHost.indexOf(".");
+            const method = String(ctx.request.method || "").toUpperCase();
 
-                if (
-                  firstDot <= 0 ||
-                  !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}heiyu\.space$/.test(requestHost) ||
-                  !["GET", "HEAD", "PUT"].includes(method)
-                ) {
-                  ctx.response.send(
-                    ["GET", "HEAD", "PUT"].includes(method) ? 400 : 405,
-                    "Invalid LazyCat file bridge request",
-                  );
-                  return;
+            if (
+              firstDot <= 0 ||
+              !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}heiyu\.space$/.test(requestHost) ||
+              !["GET", "HEAD", "PUT"].includes(method)
+            ) {
+              ctx.response.send(
+                ["GET", "HEAD", "PUT"].includes(method) ? 400 : 405,
+                "Invalid LazyCat file bridge request",
+              );
+              return;
+            }
+
+            const boxDomain = requestHost.slice(firstDot + 1);
+            const fileOrigin = "https://file." + boxDomain;
+            // Restrict the derived target even when a proxy passes an encoded path.
+            const requestPath = String(ctx.request.path || "");
+            const suffix = requestPath.slice(bridgePrefix.length);
+            if (!requestPath.startsWith(bridgePrefix + "/") || suffix.includes("//")) {
+              ctx.response.send(400, "Invalid file path");
+              return;
+            }
+            for (const part of suffix.split("/")) {
+              let decoded;
+              try { decoded = decodeURIComponent(part); }
+              catch { ctx.response.send(400, "Invalid file path"); return; }
+              if (decoded === "." || decoded === ".." || /[\/\\?#\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) {
+                ctx.response.send(400, "Invalid file path");
+                return;
+              }
+            }
+            const targetPath = "/files/home" + suffix;
+
+            ctx.headers.del("Origin");
+            ctx.headers.del("Referer");
+            ctx.proxy.to(fileOrigin, {
+              path: targetPath,
+              query: ctx.request.raw_query,
+              use_target_host: true,
+              timeout_ms: 120000,
+              on_fail: "error",
+            });
+      id: lazycat-file-bridge
+      "on": request
+      when:
+        - /__lazycat_file_bridge/*
+    - auth_required: true
+      do:
+        - src: |
+            const __lzcChooserCspRelax = true;
+            const cspHeader =
+              ctx.headers.get("Content-Security-Policy") ||
+              ctx.headers.get("content-security-policy");
+            if (!cspHeader) {
+              return;
+            }
+
+            const requestHost = String(ctx.request?.host || "")
+              .split(":")[0]
+              .toLowerCase();
+            const firstDot = requestHost.indexOf(".");
+            if (
+              firstDot <= 0 ||
+              !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}heiyu\.space$/.test(requestHost)
+            ) {
+              return;
+            }
+
+            const fileOrigin = "https://file." + requestHost.slice(firstDot + 1);
+            const rawDirectives = String(cspHeader)
+              .split(";")
+              .map((part) => part.trim())
+              .filter(Boolean);
+            if (rawDirectives.length === 0) {
+              return;
+            }
+
+            const appendSource = (tokens, origin) => {
+              const lowerTokens = tokens.map((t) => t.toLowerCase());
+              if (lowerTokens.includes("*") || lowerTokens.includes(origin)) {
+                return { tokens, changed: false };
+              }
+              const next = tokens.filter((t) => t.toLowerCase() !== "'none'");
+              next.push(origin);
+              return { tokens: next, changed: true };
+            };
+
+            let hasFrameSrc = false;
+            let hasChildSrc = false;
+            let defaultSrcTokens = null;
+            let changed = false;
+
+            const nextDirectives = rawDirectives.map((dir) => {
+              const parts = dir.split(/\s+/).filter(Boolean);
+              const name = (parts[0] || "").toLowerCase();
+              const vals = parts.slice(1);
+              if (name === "frame-src") {
+                hasFrameSrc = true;
+                const res = appendSource(vals, fileOrigin);
+                if (res.changed) {
+                  changed = true;
+                  return "frame-src " + res.tokens.join(" ");
                 }
-
-                const boxDomain = requestHost.slice(firstDot + 1);
-                const fileOrigin = "https://file." + boxDomain;
-                // Restrict the derived target even when a proxy passes an encoded path.
-                const requestPath = String(ctx.request.path || "");
-                const suffix = requestPath.slice(bridgePrefix.length);
-                if (!requestPath.startsWith(bridgePrefix + "/") || suffix.includes("//")) {
-                  ctx.response.send(400, "Invalid file path");
-                  return;
+                return dir;
+              }
+              if (name === "child-src") {
+                hasChildSrc = true;
+                const res = appendSource(vals, fileOrigin);
+                if (res.changed) {
+                  changed = true;
+                  return "child-src " + res.tokens.join(" ");
                 }
-                for (const part of suffix.split("/")) {
-                  let decoded;
-                  try { decoded = decodeURIComponent(part); }
-                  catch { ctx.response.send(400, "Invalid file path"); return; }
-                  if (decoded === "." || decoded === ".." || /[\/\\?#\x00-\x1f\x7f]|%[0-9a-f]{2}/i.test(decoded)) {
-                    ctx.response.send(400, "Invalid file path");
-                    return;
-                  }
+                return dir;
+              }
+              if (name === "default-src") {
+                defaultSrcTokens = vals;
+              }
+              return dir;
+            });
+
+            if (!hasFrameSrc && !hasChildSrc && defaultSrcTokens !== null) {
+              const res = appendSource(defaultSrcTokens, fileOrigin);
+              if (res.changed) {
+                nextDirectives.push("frame-src " + res.tokens.join(" "));
+                changed = true;
+              }
+            }
+
+            if (changed) {
+              ctx.headers.set("Content-Security-Policy", nextDirectives.join("; "));
+            }
+      id: open-save-chooser-csp-relax
+      "on": response
+      when:
+        - /*
+    - auth_required: true
+      do:
+        - src: file:///lzcapp/pkg/content/lazycat-injects/lzc-file-chooser-inject.js
+      id: open-save-chooser
+      "on": browser
+      when:
+        - /*
+    - auth_required: true
+      do:
+        - src: |
+            (() => {
+              if (typeof window === "undefined" || typeof document === "undefined") return;
+              if (window.__lzcChooserModalIsolation) return;
+              window.__lzcChooserModalIsolation = true;
+
+              const isChooserHost = (node) =>
+                Boolean(
+                  node &&
+                  node.nodeType === 1 &&
+                  node.style?.zIndex === "2147483647" &&
+                  node.shadowRoot?.querySelector(".overlay > .dialog[role='dialog'][aria-modal='true'] > .picker"),
+                );
+
+              const isFromChooser = (node) =>
+                isChooserHost(node) ||
+                Boolean(node && typeof node.getRootNode === "function" && isChooserHost(node.getRootNode()?.host));
+
+              const getOpenChooserHost = () => {
+                const children = document.documentElement?.children;
+                if (!children) return null;
+                for (let i = children.length - 1; i >= 0; i -= 1) {
+                  if (isChooserHost(children[i])) return children[i];
                 }
-                const targetPath = "/files/home" + suffix;
+                return null;
+              };
 
-                ctx.headers.del("Origin");
-                ctx.headers.del("Referer");
-                ctx.proxy.to(fileOrigin, {
-                  path: targetPath,
-                  query: ctx.request.raw_query,
-                  use_target_host: true,
-                  timeout_ms: 120000,
-                  on_fail: "error",
-                });
-          id: lazycat-file-bridge
-          "on": request
-          when:
-            - /__lazycat_file_bridge/*
-        - auth_required: true
-          do:
-            - src: |
-                const __lzcChooserCspRelax = true;
-                const cspHeader =
-                  ctx.headers.get("Content-Security-Policy") ||
-                  ctx.headers.get("content-security-policy");
-                if (!cspHeader) {
-                  return;
-                }
-
-                const requestHost = String(ctx.request?.host || "")
-                  .split(":")[0]
-                  .toLowerCase();
-                const firstDot = requestHost.indexOf(".");
-                if (
-                  firstDot <= 0 ||
-                  !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}heiyu\.space$/.test(requestHost)
-                ) {
-                  return;
-                }
-
-                const fileOrigin = "https://file." + requestHost.slice(firstDot + 1);
-                const rawDirectives = String(cspHeader)
-                  .split(";")
-                  .map((part) => part.trim())
-                  .filter(Boolean);
-                if (rawDirectives.length === 0) {
-                  return;
-                }
-
-                const appendSource = (tokens, origin) => {
-                  const lowerTokens = tokens.map((t) => t.toLowerCase());
-                  if (lowerTokens.includes("*") || lowerTokens.includes(origin)) {
-                    return { tokens, changed: false };
-                  }
-                  const next = tokens.filter((t) => t.toLowerCase() !== "'none'");
-                  next.push(origin);
-                  return { tokens: next, changed: true };
-                };
-
-                let hasFrameSrc = false;
-                let hasChildSrc = false;
-                let defaultSrcTokens = null;
-                let changed = false;
-
-                const nextDirectives = rawDirectives.map((dir) => {
-                  const parts = dir.split(/\s+/).filter(Boolean);
-                  const name = (parts[0] || "").toLowerCase();
-                  const vals = parts.slice(1);
-                  if (name === "frame-src") {
-                    hasFrameSrc = true;
-                    const res = appendSource(vals, fileOrigin);
-                    if (res.changed) {
-                      changed = true;
-                      return "frame-src " + res.tokens.join(" ");
+              const root = document.documentElement;
+              if (root) {
+                for (const type of [
+                  "pointerdown",
+                  "pointerup",
+                  "mousedown",
+                  "mouseup",
+                  "touchstart",
+                  "touchend",
+                  "click",
+                  "focusin",
+                  "focusout",
+                  "contextmenu",
+                ]) {
+                  root.addEventListener(type, (event) => {
+                    if (isFromChooser(event.target)) {
+                      event.stopPropagation();
                     }
-                    return dir;
-                  }
-                  if (name === "child-src") {
-                    hasChildSrc = true;
-                    const res = appendSource(vals, fileOrigin);
-                    if (res.changed) {
-                      changed = true;
-                      return "child-src " + res.tokens.join(" ");
-                    }
-                    return dir;
-                  }
-                  if (name === "default-src") {
-                    defaultSrcTokens = vals;
-                  }
-                  return dir;
-                });
-
-                if (!hasFrameSrc && !hasChildSrc && defaultSrcTokens !== null) {
-                  const res = appendSource(defaultSrcTokens, fileOrigin);
-                  if (res.changed) {
-                    nextDirectives.push("frame-src " + res.tokens.join(" "));
-                    changed = true;
-                  }
+                  });
                 }
+              }
 
-                if (changed) {
-                  ctx.headers.set("Content-Security-Policy", nextDirectives.join("; "));
-                }
-          id: open-save-chooser-csp-relax
-          "on": response
-          when:
-            - /*
-        - auth_required: true
-          do:
-            - src: file:///lzcapp/pkg/content/lazycat-injects/lzc-file-chooser-inject.js
-          id: open-save-chooser
-          "on": browser
-          when:
-            - /*
-        - auth_required: true
-          do:
-            - src: |
-                (() => {
-                  if (typeof window === "undefined" || typeof document === "undefined") return;
-                  if (window.__lzcChooserModalIsolation) return;
-                  window.__lzcChooserModalIsolation = true;
-
-                  const isChooserHost = (node) =>
-                    Boolean(
-                      node &&
-                      node.nodeType === 1 &&
-                      node.style?.zIndex === "2147483647" &&
-                      node.shadowRoot?.querySelector(".overlay > .dialog[role='dialog'][aria-modal='true'] > .picker"),
-                    );
-
-                  const isFromChooser = (node) =>
-                    isChooserHost(node) ||
-                    Boolean(node && typeof node.getRootNode === "function" && isChooserHost(node.getRootNode()?.host));
-
-                  const getOpenChooserHost = () => {
-                    const children = document.documentElement?.children;
-                    if (!children) return null;
-                    for (let i = children.length - 1; i >= 0; i -= 1) {
-                      if (isChooserHost(children[i])) return children[i];
-                    }
-                    return null;
-                  };
-
-                  const root = document.documentElement;
-                  if (root) {
-                    for (const type of [
-                      "pointerdown",
-                      "pointerup",
-                      "mousedown",
-                      "mouseup",
-                      "touchstart",
-                      "touchend",
-                      "click",
-                      "focusin",
-                      "focusout",
-                      "contextmenu",
-                    ]) {
-                      root.addEventListener(type, (event) => {
-                        if (isFromChooser(event.target)) {
-                          event.stopPropagation();
-                        }
-                      });
-                    }
+              window.addEventListener(
+                "focusout",
+                (event) => {
+                  if (isFromChooser(event.relatedTarget) || isFromChooser(event.target)) {
+                    event.stopImmediatePropagation();
                   }
+                },
+                true,
+              );
 
-                  window.addEventListener(
-                    "focusout",
-                    (event) => {
-                      if (isFromChooser(event.relatedTarget) || isFromChooser(event.target)) {
-                        event.stopImmediatePropagation();
-                      }
-                    },
-                    true,
-                  );
-
-                  window.addEventListener(
-                    "keydown",
-                    (event) => {
-                      if (event.key !== "Escape") return;
-                      const host = getOpenChooserHost();
-                      if (!host) return;
-                      event.preventDefault();
-                      event.stopImmediatePropagation();
-                      host.shadowRoot?.querySelector(".close")?.click();
-                    },
-                    true,
-                  );
-                })();
-          id: open-save-chooser-modal-guard
-          "on": browser
-          when:
-            - /*
-    subdomain: lobechat
-    upstreams:
-        - backend: http://s3:9000
-          disable_trim_location: true
-          location: /lobe/
-          use_backend_host: false
-        - backend: http://web:3210
-          disable_trim_location: true
-          location: /
-          use_backend_host: false
+              window.addEventListener(
+                "keydown",
+                (event) => {
+                  if (event.key !== "Escape") return;
+                  const host = getOpenChooserHost();
+                  if (!host) return;
+                  event.preventDefault();
+                  event.stopImmediatePropagation();
+                  host.shadowRoot?.querySelector(".close")?.click();
+                },
+                true,
+              );
+            })();
+      id: open-save-chooser-modal-guard
+      "on": browser
+      when:
+        - /*
+  subdomain: lobechat
+  upstreams:
+    - backend: http://s3:9000
+      disable_trim_location: true
+      location: /lobe/
+      use_backend_host: false
+    - backend: http://web:3210
+      disable_trim_location: true
+      location: /
+      use_backend_host: false
 services:
-    postgresql:
-        binds:
-            - /lzcapp/var/postgresql:/var/lib/postgresql/data
-        command: postgres -c shared_preload_libraries=pg_search,pg_cron,pg_stat_statements -c jit=off
-        environment:
-            - POSTGRES_DB=lobechat
-            - POSTGRES_PASSWORD={{ stable_secret "pg_password" | sha256sum }}
-        image: paradedb/paradedb@sha256:a3f9439c429067e77321fd6c541b8a024763389ce5677ee5c4c26a98d1bd7159
-    redis:
-        binds:
-            - /lzcapp/var/redis:/data
-        command: redis-server --save 60 1000 --appendonly yes
-        image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    s3:
-        binds:
-            - /lzcapp/var/s3:/data
-        environment:
-            - RUSTFS_ACCESS_KEY=admin
-            - RUSTFS_CONSOLE_ENABLE=false
-            - RUSTFS_SECRET_KEY={{ stable_secret "s3_secret" | sha256sum }}
-            - RUSTFS_VOLUMES=/data
-        image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
-        setup_script: |-
-            mkdir -p /data /logs
-            (
-              i=0
-              while [ "$i" -lt 60 ]; do
-                curl -fsS http://127.0.0.1:9000/health >/dev/null 2>&1 && break
-                i=$((i+1)); sleep 2
-              done
-              /usr/bin/rc alias set local http://127.0.0.1:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY" || exit 1
-              /usr/bin/rc mb local/lobe --ignore-existing || exit 1
-              printf '%s' '{"Version":"2012-10-17","Statement":[{"Sid":"","Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::lobe/*"]}]}' > /tmp/bucket.config.json
-              /usr/bin/rc anonymous set-json /tmp/bucket.config.json local/lobe || exit 1
-              printf '%s' '<CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>' | /usr/bin/rc bucket cors set local/lobe - || exit 1
-              echo "S3_INIT_OK"
-            ) >/tmp/s3-init.log 2>&1 &
-        user: "0:0"
-    web:
-        command: -e 'eval(process.env.LZC_WAIT_JS)'
-        depends_on:
-            - postgresql
-            - redis
-            - s3
-        environment:
-            - APP_URL=https://{{ .S.AppDomain }}
-            - AUTH_SECRET={{ stable_secret "auth_secret" | sha256sum }}
-            - DATABASE_DRIVER=node
-            - DATABASE_URL=postgresql://postgres:{{ stable_secret "pg_password" | sha256sum }}@postgresql:5432/lobechat
-            - INTERNAL_APP_URL=http://127.0.0.1:3210
-            - KEY_VAULTS_SECRET={{ stable_secret "key_vaults" | sha256sum | substr 0 32 | b64enc }}
-            - LLM_VISION_IMAGE_USE_BASE64=1
-            - LZC_WAIT_JS=const n=require('net'),h=require('http'),s=m=>new Promise(r=>setTimeout(r,m)),t=(a,p)=>new Promise(r=>{const c=n.connect(p,a);c.once('connect',()=>{c.destroy();r(1)});c.once('error',()=>{c.destroy();r(0)});c.setTimeout(1500,()=>{c.destroy();r(0)})});(async()=>{for(const[a,p]of[['postgresql',5432],['redis',6379],['s3',9000]])for(let i=0,k=0;i<90&&k<2;i++){k=await t(a,p)?k+1:0;if(k<2)await s(2000)}for(let i=0;i<20;i++){if(await new Promise(r=>{const q=h.get('http://s3:9000/lobe/',e=>{let b='';e.on('data',d=>b+=d);e.on('end',()=>r(e.statusCode<500&&!/NoSuchBucket/i.test(b)))});q.on('error',()=>r(0));q.setTimeout(1500,()=>{q.destroy();r(0)})}))break;await s(1500)}require('/app/startServer.js')})().catch(e=>{console.error(e);process.exit(1)})
-            - REDIS_PREFIX=lobechat
-            - REDIS_TLS=0
-            - REDIS_URL=redis://redis:6379
-            - S3_ACCESS_KEY=admin
-            - S3_ACCESS_KEY_ID=admin
-            - S3_BUCKET=lobe
-            - S3_ENABLE_PATH_STYLE=1
-            - S3_ENDPOINT=https://{{ .S.AppDomain }}
-            - S3_INTERNAL_ENDPOINT=http://s3:9000
-            - S3_PUBLIC_DOMAIN=https://{{ .S.AppDomain }}/lobe
-            - S3_SECRET_ACCESS_KEY={{ stable_secret "s3_secret" | sha256sum }}
-            - S3_SET_ACL=0
-            - TZ=Asia/Shanghai
-        image: lobehub/lobehub@sha256:77e574894fa72ae986d232d172556b36961da627987ef54a64d07ab635cf2d24
+  postgresql:
+    binds:
+      - /lzcapp/var/postgresql:/var/lib/postgresql/data
+    command: postgres -c shared_preload_libraries=pg_search,pg_cron,pg_stat_statements -c jit=off
+    environment:
+      - POSTGRES_DB=lobechat
+      - POSTGRES_PASSWORD={{ stable_secret "pg_password" | sha256sum }}
+    # upstream: paradedb/paradedb@sha256:a3f9439c429067e77321fd6c541b8a024763389ce5677ee5c4c26a98d1bd7159
+    image: registry.lazycat.cloud/peter/paradedb/paradedb:78ba8a99e83b3513
+  redis:
+    binds:
+      - /lzcapp/var/redis:/data
+    command: redis-server --save 60 1000 --appendonly yes
+    # upstream: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    image: registry.lazycat.cloud/peter/library/redis:de2130ce095726c3
+  s3:
+    binds:
+      - /lzcapp/var/s3:/data
+    environment:
+      - RUSTFS_ACCESS_KEY=admin
+      - RUSTFS_CONSOLE_ENABLE=false
+      - RUSTFS_SECRET_KEY={{ stable_secret "s3_secret" | sha256sum }}
+      - RUSTFS_VOLUMES=/data
+    # upstream: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    image: registry.lazycat.cloud/peter/rustfs/rustfs:47a6673e2dbd61fc
+    setup_script: |-
+      mkdir -p /data /logs
+      (
+        i=0
+        while [ "$i" -lt 60 ]; do
+          curl -fsS http://127.0.0.1:9000/health >/dev/null 2>&1 && break
+          i=$((i+1)); sleep 2
+        done
+        /usr/bin/rc alias set local http://127.0.0.1:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY" || exit 1
+        /usr/bin/rc mb local/lobe --ignore-existing || exit 1
+        printf '%s' '{"Version":"2012-10-17","Statement":[{"Sid":"","Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::lobe/*"]}]}' > /tmp/bucket.config.json
+        /usr/bin/rc anonymous set-json /tmp/bucket.config.json local/lobe || exit 1
+        printf '%s' '<CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>' | /usr/bin/rc bucket cors set local/lobe - || exit 1
+        echo "S3_INIT_OK"
+      ) >/tmp/s3-init.log 2>&1 &
+    user: "0:0"
+  web:
+    command: -e 'eval(process.env.LZC_WAIT_JS)'
+    depends_on:
+      - postgresql
+      - redis
+      - s3
+    environment:
+      - APP_URL=https://{{ .S.AppDomain }}
+      - AUTH_SECRET={{ stable_secret "auth_secret" | sha256sum }}
+      - DATABASE_DRIVER=node
+      - DATABASE_URL=postgresql://postgres:{{ stable_secret "pg_password" | sha256sum }}@postgresql:5432/lobechat
+      - INTERNAL_APP_URL=http://127.0.0.1:3210
+      - KEY_VAULTS_SECRET={{ stable_secret "key_vaults" | sha256sum | substr 0 32 | b64enc }}
+      - LLM_VISION_IMAGE_USE_BASE64=1
+      - LZC_WAIT_JS=const n=require('net'),h=require('http'),s=m=>new Promise(r=>setTimeout(r,m)),t=(a,p)=>new Promise(r=>{const c=n.connect(p,a);c.once('connect',()=>{c.destroy();r(1)});c.once('error',()=>{c.destroy();r(0)});c.setTimeout(1500,()=>{c.destroy();r(0)})});(async()=>{for(const[a,p]of[['postgresql',5432],['redis',6379],['s3',9000]])for(let i=0,k=0;i<90&&k<2;i++){k=await t(a,p)?k+1:0;if(k<2)await s(2000)}for(let i=0;i<20;i++){if(await new Promise(r=>{const q=h.get('http://s3:9000/lobe/',e=>{let b='';e.on('data',d=>b+=d);e.on('end',()=>r(e.statusCode<500&&!/NoSuchBucket/i.test(b)))});q.on('error',()=>r(0));q.setTimeout(1500,()=>{q.destroy();r(0)})}))break;await s(1500)}require('/app/startServer.js')})().catch(e=>{console.error(e);process.exit(1)})
+      - REDIS_PREFIX=lobechat
+      - REDIS_TLS=0
+      - REDIS_URL=redis://redis:6379
+      - S3_ACCESS_KEY=admin
+      - S3_ACCESS_KEY_ID=admin
+      - S3_BUCKET=lobe
+      - S3_ENABLE_PATH_STYLE=1
+      - S3_ENDPOINT=https://{{ .S.AppDomain }}
+      - S3_INTERNAL_ENDPOINT=http://s3:9000
+      - S3_PUBLIC_DOMAIN=https://{{ .S.AppDomain }}/lobe
+      - S3_SECRET_ACCESS_KEY={{ stable_secret "s3_secret" | sha256sum }}
+      - S3_SET_ACL=0
+      - TZ=Asia/Shanghai
+    # upstream: lobehub/lobehub:2.3.11@sha256:e0c95f5b5378f5f0a3b8a7e5c1204b2bacadac4a571a8e49a86dd59155dd38a2
+    image: registry.lazycat.cloud/peter/lobehub/lobehub:9af2834d75294336
 usage: 首次打开请先注册或登录账号，随后在设置中填入大模型 API Key（BYOK）。官方未修改镜像，数据存本地，建议预留 2GB 以上可用内存。
