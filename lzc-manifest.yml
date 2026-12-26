@@ -313,6 +313,6 @@ services:
       - S3_SECRET_ACCESS_KEY={{ stable_secret "s3_secret" | sha256sum }}
       - S3_SET_ACL=0
       - TZ=Asia/Shanghai
-    # upstream: lobehub/lobehub:2.3.11@sha256:e0c95f5b5378f5f0a3b8a7e5c1204b2bacadac4a571a8e49a86dd59155dd38a2
-    image: registry.lazycat.cloud/peter/lobehub/lobehub:9af2834d75294336
+    # upstream: lobehub/lobehub:2.3.12@sha256:339666a46465e87956c39e4a7ffb1571c8b6ba7b46373ff455941206d1aecc2f
+    image: registry.lazycat.cloud/peter/lobehub/lobehub:7a0f6a8f011869c6
 usage: 首次打开请先注册或登录账号，随后在设置中填入大模型 API Key（BYOK）。官方未修改镜像，数据存本地，建议预留 2GB 以上可用内存。

@@ -12,4 +12,4 @@ locales:
 min_os_version: 1.5.0
 name: Lobe聊天
 package: peter.lazycat.app.lobechat
-version: 2.3.12
+version: 2.3.13
