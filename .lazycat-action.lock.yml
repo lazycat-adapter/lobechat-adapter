@@ -6,7 +6,7 @@ source:
     revision: 326ed0c86e57784419516e01acfe9a60325da962
     tag: v2.3.12
 fingerprint: sha256:d3e547e110533c5f9878538cc3a791c0dd2a6617124e33722ad0d97c1905e757
-status: packaged
+status: submitted
 images:
     - id: web
       source_ref: lobehub/lobehub:2.3.12@sha256:339666a46465e87956c39e4a7ffb1571c8b6ba7b46373ff455941206d1aecc2f
@@ -45,3 +45,17 @@ reviews:
       created_at: 2026-12-22T09:43:51.083Z
       submitted_at: 2026-12-22T09:43:51.260529164Z
       checked_at: 2026-12-23T10:14:17.834301453Z
+    - id: 26344
+      source:
+        kind: git
+        version: 2.3.12
+        ref: refs/tags/v2.3.12
+        revision: 326ed0c86e57784419516e01acfe9a60325da962
+        tag: v2.3.12
+      fingerprint: sha256:d3e547e110533c5f9878538cc3a791c0dd2a6617124e33722ad0d97c1905e757
+      application_version: 2.3.13
+      lpk_sha256: e7d3e5cb9405cb71ad2fe8b126e9f89aa3ec04a6c835ba5d5176bffbc1b7d102
+      status: waiting
+      created_at: 2026-12-26T10:12:35.674Z
+      submitted_at: 2026-12-26T10:12:35.813057227Z
+      checked_at: 2026-12-26T10:12:35.813057588Z
